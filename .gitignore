@@ -1,4 +1,5 @@
 desktop.ini
 __pycache__/
 *.pyc
-.map-data/cache/
+.map-data/
+*.svg

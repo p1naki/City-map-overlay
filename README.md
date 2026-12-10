@@ -25,7 +25,7 @@ To use raw OpenStreetMap geometry from your own Overpass provider, set `OVERPASS
 
 ## London and Kolkata example
 
-The [example SVG](./london_kolkata_overlay.svg) aligns Charing Cross in London with Esplanade / Dharmatala in Kolkata. To regenerate it offline from the included 5 September 2026 OpenStreetMap extracts, run the script without arguments. This example uses only the Python standard library.
+Run the script without arguments to align Charing Cross in London with Esplanade / Dharmatala in Kolkata. On a fresh clone, the first run downloads the map data and writes `london_kolkata_overlay.svg`. Later runs can use the local cache offline.
 
 ```sh
 python create_overlay.py
