@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Simplify the SVG layout with a two-city legend and a scale bar at the bottom.
+
 ## 0.2.0
 
 - Look up every default city centre with Photon, including London and Kolkata.
