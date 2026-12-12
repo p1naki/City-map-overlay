@@ -12,8 +12,9 @@ from xml.etree import ElementTree as ET
 import mapbox_vector_tile
 import pytest
 
-from city_map_overlay import city_tiles
-from city_map_overlay import create_overlay as overlay
+from city_map_overlay import city_tiles, map_data
+from city_map_overlay.create_overlay import build, main
+from city_map_overlay.projection import SCALE
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +22,7 @@ def offline(monkeypatch):
     def unexpected_request(request, **kwargs):
         pytest.fail(f'Unexpected request to {request.full_url}')
 
-    monkeypatch.setattr(overlay, 'urlopen', unexpected_request)
+    monkeypatch.setattr(map_data, 'urlopen', unexpected_request)
     monkeypatch.delenv('OVERPASS_URL', raising=False)
 
 
@@ -29,7 +30,7 @@ def offline(monkeypatch):
 def saved_cities(tmp_path):
     cache = tmp_path / 'maps'
     cache.mkdir()
-    for key, (_, lat, lon, _) in overlay.EXAMPLES.items():
+    for key, (_, lat, lon, _) in map_data.EXAMPLES.items():
         road = {
             'type': 'way', 'id': 1, 'tags': {'highway': 'primary'},
             'geometry': [{'lat': lat, 'lon': lon}, {'lat': lat + 0.01, 'lon': lon}],
@@ -78,7 +79,7 @@ def test_installed_cli(module, tmp_path, saved_cities):
 ])
 def test_invalid_cli(args, code, message, capsys):
     with pytest.raises(SystemExit) as caught:
-        overlay.main(args)
+        main(args)
     assert caught.value.code == code
     assert message in capsys.readouterr().err
 
@@ -97,10 +98,10 @@ def test_city_lookup_creates_and_reuses_cache(tmp_path, monkeypatch):
 
     cache = tmp_path / 'new' / 'cache'
     with monkeypatch.context() as patch:
-        patch.setattr(overlay, 'urlopen', lookup)
-        first = overlay.resolve_city('Example', None, cache)
+        patch.setattr(map_data, 'urlopen', lookup)
+        first = map_data.resolve_city('Example', None, cache)
     assert tuple(first) == ('Example', 51.1, 4.25, 'Belgium')
-    assert tuple(overlay.resolve_city('EXAMPLE', None, cache)) == tuple(first)
+    assert tuple(map_data.resolve_city('EXAMPLE', None, cache)) == tuple(first)
 
 
 def test_overpass_cache_and_custom_output(tmp_path, monkeypatch):
@@ -115,11 +116,11 @@ def test_overpass_cache_and_custom_output(tmp_path, monkeypatch):
         assert request.data.startswith(b'data=')
         return {'elements': [{'type': 'node', 'id': 1, 'lat': 51, 'lon': 0, 'tags': {}}]}
 
-    monkeypatch.setattr(overlay, 'request_json', overpass)
+    monkeypatch.setattr(map_data, 'request_json', overpass)
     args = ['A & B', 'C', '--centre-a', '51', '0', '--centre-b', '22', '88',
             '--cache-dir', str(cache), '-o', str(output)]
-    overlay.main(args)
-    overlay.main(args)
+    main(args)
+    main(args)
     assert len(calls) == 2
     assert len(list(cache.glob('features-*.json'))) == 2
     assert ET.parse(output).getroot().find('{*}title').text.startswith('A & B + C')
@@ -132,7 +133,7 @@ def test_vector_tile_decoding():
     })
     template = 'https://tiles.example/{z}/{x}/{y}.pbf'
     result = city_tiles.fetch_tiles(
-        {'lat': 0, 'name': 'Example'}, '0.01,0.01,0.02,0.02', overlay.SCALE,
+        {'lat': 0, 'name': 'Example'}, '0.01,0.01,0.02,0.02', SCALE,
         lambda *args: payload, lambda *args: {'tiles': [template]},
     )
     road, = result['elements']
@@ -141,17 +142,38 @@ def test_vector_tile_decoding():
     assert len(road['geometry']) == 2
 
 
+def test_compound_roads_and_closed_water(tmp_path):
+    city = {'id': 'city-a', 'name': 'A', 'lat': 0, 'lon': 0, 'centre': 'Origin', 'color': 'blue'}
+    origin = {'lat': 0, 'lon': 0}
+    east = {'lat': 0, 'lon': 0.01}
+    north = {'lat': 0.01, 'lon': 0}
+    elements = [
+        {'type': 'way', 'id': 1, 'tags': {'highway': 'primary_link'}, 'geometry': [origin, east]},
+        {'type': 'way', 'id': 2, 'tags': {'highway': 'primary'}, 'geometry': [east, north]},
+        {'type': 'way', 'id': 3, 'tags': {'natural': 'water', 'name': 'Pond & marsh'},
+         'geometry': [origin, east, north, origin]},
+    ]
+    output = tmp_path / 'paths.svg'
+    build([city, {**city, 'id': 'city-b'}], [{'elements': elements}, {'elements': []}], output)
+    root = ET.parse(output).getroot()
+    road, = root.findall('.//{*}g[@id="city-a-primary"]/{*}path')
+    assert road.get('d').count('M') == 2
+    water, = root.findall('.//{*}g[@id="city-a-water"]/{*}path')
+    assert water.get('d').endswith('Z')
+    assert water.find('{*}title').text == 'Pond & marsh'
+
+
 def test_unavailable_service_retries_and_leaves_no_output(tmp_path, monkeypatch, capsys):
     sleeps = []
 
     def unavailable(request, **kwargs):
         raise HTTPError(request.full_url, 503, 'Unavailable', {}, None)
 
-    monkeypatch.setattr(overlay, 'urlopen', unavailable)
-    monkeypatch.setattr(overlay.time, 'sleep', sleeps.append)
+    monkeypatch.setattr(map_data, 'urlopen', unavailable)
+    monkeypatch.setattr(map_data.time, 'sleep', sleeps.append)
     output = tmp_path / 'map.svg'
     with pytest.raises(SystemExit) as caught:
-        overlay.main(['London', 'Kolkata', '--cache-dir', str(tmp_path / 'cache'), '-o', str(output)])
+        main(['London', 'Kolkata', '--cache-dir', str(tmp_path / 'cache'), '-o', str(output)])
     assert caught.value.code == 1
     assert '503' in capsys.readouterr().err
     assert sleeps == [2, 4]
@@ -159,6 +181,6 @@ def test_unavailable_service_retries_and_leaves_no_output(tmp_path, monkeypatch,
 
 
 def test_malformed_json_response(monkeypatch):
-    monkeypatch.setattr(overlay, 'request_bytes', lambda *args: b'<html>Unavailable</html>')
+    monkeypatch.setattr(map_data, 'request_bytes', lambda *args: b'<html>Unavailable</html>')
     with pytest.raises(RuntimeError, match='Photon did not return JSON'):
-        overlay.request_json(Request('https://example.org'), 'Photon', 1)
+        map_data.request_json(Request('https://example.org'), 'Photon', 1)
