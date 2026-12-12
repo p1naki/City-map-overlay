@@ -99,8 +99,8 @@ def fetch_tiles(city, bbox, scale, request_bytes, request_json):
                         elements.append(dict(type='node', id=len(elements), tags=tags, **point(p.x, p.y)))
                 else:
                     for line in pieces(world, 'LineString'):
-                        elements.append(dict(type='way', id=len(elements), tags=tags,
-                                             geometry=[point(*p) for p in line.coords]))
+                        elements.append({'type': 'way', 'id': len(elements), 'tags': tags,
+                                         'geometry': [point(*p) for p in line.coords]})
 
     for polygon in pieces(unary_union(water), 'Polygon'):
         rings = [polygon.exterior, *polygon.interiors]
