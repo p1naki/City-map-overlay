@@ -29,5 +29,6 @@ Issues = "https://github.com/p1naki/City-map-overlay/issues"
 [project.scripts]
 city-map-overlay = "city_map_overlay.create_overlay:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["city_map_overlay"]
+package-dir = { city_map_overlay = "src" }
