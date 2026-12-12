@@ -44,5 +44,3 @@ The first comparison saves city lookups and map features in the local user cache
 ## Licence and attribution
 
 The [MIT licence](https://github.com/p1naki/City-map-overlay/blob/main/LICENSE) covers the source code. Map data is [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and is available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). Shared or edited maps require visible attribution to OpenStreetMap contributors. Maps drawn from OpenFreeMap tiles also carry the OpenFreeMap and OpenMapTiles credits.
-
-Problems with the command or its output can be reported in the [issue tracker](https://github.com/p1naki/City-map-overlay/issues).
