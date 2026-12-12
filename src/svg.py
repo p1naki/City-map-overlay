@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from html import escape
 from itertools import pairwise
 
+from .colours import DEFAULT_A, DEFAULT_B
 from .projection import MAP_HEIGHT, MAP_WIDTH, SCALE, project
 
 WIDTH, HEIGHT = 1440, 1240
@@ -196,7 +197,10 @@ def render_svg(cities, datasets):
     cx, cy = MAP_WIDTH / 2, MAP_HEIGHT / 2
     first, second = cities
     title = f'{first["name"]} + {second["name"]}'
-    description = (f'{first["name"]} in blue ({first["centre"]}) and {second["name"]} in orange '
+    names = {DEFAULT_A: 'blue', DEFAULT_B: 'orange'}
+    first_colour = names.get(first['color'], first['color'])
+    second_colour = names.get(second['color'], second['color'])
+    description = (f'{first["name"]} in {first_colour} ({first["centre"]}) and {second["name"]} in {second_colour} '
                    f'({second["centre"]}). North is up. Roads, railways and waterways are editable SVG paths.')
     metadata = {'source': 'OpenStreetMap contributors', 'license': 'https://www.openstreetmap.org/copyright',
                 'generated_utc': datetime.now(UTC).isoformat(),

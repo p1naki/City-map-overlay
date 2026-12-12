@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 from .city_tiles import fetch_tiles
 from .projection import SCALE, bounds
 
+# Centres of the original downloadable snapshots, used only to recognise their cache files.
 EXAMPLES = {
     'london': ('London', 51.5074, -0.1278, 'Charing Cross'),
     'kolkata': ('Kolkata', 22.5646, 88.352, 'Esplanade / Dharmatala'),
@@ -74,14 +75,16 @@ def request_json(request, service, timeout):
         raise RuntimeError(f'{service} did not return JSON. The service may be unavailable.') from error
 
 
+def validate_centre(lat, lon):
+    if not (-85.051129 <= lat <= 85.051129 and -180 <= lon <= 180):
+        raise ValueError('A centre needs latitude between -85.051129 and 85.051129 and longitude between -180 and 180.')
+
+
 def resolve_city(query, coordinates, cache):
     if coordinates is not None:
         lat, lon = coordinates
-        if not (-85.051129 <= lat <= 85.051129 and -180 <= lon <= 180):
-            raise ValueError('A centre needs latitude between -85.051129 and 85.051129 and longitude between -180 and 180.')
+        validate_centre(lat, lon)
         return query, lat, lon, f'{lat:.5f}, {lon:.5f}'
-    if query.casefold() in EXAMPLES:
-        return EXAMPLES[query.casefold()]
 
     target = cache_path(cache, 'place', query.casefold())
     if target.is_file():

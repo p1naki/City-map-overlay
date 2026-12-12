@@ -8,6 +8,7 @@ from pathlib import Path
 from platformdirs import user_cache_path
 
 from .city_tiles import fetch_tiles
+from .colours import DEFAULT_A, DEFAULT_B, parse_colour
 from .map_data import (
     EXAMPLES,
     USER_AGENT,
@@ -16,6 +17,7 @@ from .map_data import (
     request_bytes,
     request_json,
     resolve_city,
+    validate_centre,
 )
 from .projection import MAP_HEIGHT, MAP_WIDTH, RADIUS, SCALE, bounds, mercator, project
 from .svg import (
@@ -64,6 +66,10 @@ def main(argv=None):
     parser.add_argument('cities', nargs='*', metavar='CITY', help='two city names (default: London Kolkata)')
     parser.add_argument('--centre-a', nargs=2, type=float, metavar=('LAT', 'LON'), help='set the first city centre')
     parser.add_argument('--centre-b', nargs=2, type=float, metavar=('LAT', 'LON'), help='set the second city centre')
+    parser.add_argument('--colour-a', '--color-a', type=parse_colour, default=DEFAULT_A, metavar='COLOUR',
+                        help='first city colour, as a CSS name or hex code (default: %(default)s)')
+    parser.add_argument('--colour-b', '--color-b', type=parse_colour, default=DEFAULT_B, metavar='COLOUR',
+                        help='second city colour, as a CSS name or hex code (default: %(default)s)')
     parser.add_argument('-o', '--output', type=Path, help='output SVG path (default: named for the pair)')
     parser.add_argument('--cache-dir', type=Path, default=CACHE, help='directory for downloaded data (default: %(default)s)')
     args = parser.parse_args(argv)
@@ -75,7 +81,10 @@ def main(argv=None):
 
     cities, filenames = [], []
     try:
-        slots = [('city-a', args.centre_a, '#176da7'), ('city-b', args.centre_b, '#d2632c')]
+        slots = [('city-a', args.centre_a, args.colour_a), ('city-b', args.centre_b, args.colour_b)]
+        for _, coords, _ in slots:
+            if coords is not None:
+                validate_centre(*coords)
         for query, (layer_id, coords, color) in zip(queries, slots):
             name, lat, lon, centre = resolve_city(query, coords, args.cache_dir)
             key = query.casefold()

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import sysconfig
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
 from urllib.request import Request
 from xml.etree import ElementTree as ET
 
@@ -27,25 +28,37 @@ def offline(monkeypatch):
 
 
 @pytest.fixture
-def saved_cities(tmp_path):
-    cache = tmp_path / 'maps'
-    cache.mkdir()
-    for key, (_, lat, lon, _) in map_data.EXAMPLES.items():
+def local_tiles(monkeypatch):
+    def tiles(city, *args):
+        lat, lon = city['lat'], city['lon']
         road = {
             'type': 'way', 'id': 1, 'tags': {'highway': 'primary'},
             'geometry': [{'lat': lat, 'lon': lon}, {'lat': lat + 0.01, 'lon': lon}],
         }
-        data = {'tileset': 'fixture', 'elements': [road]}
-        (cache / f'{key}.json').write_text(json.dumps(data))
+        return {'tileset': 'fixture', 'elements': [road]}
+
+    monkeypatch.setattr(map_data, 'fetch_tiles', tiles)
+
+
+@pytest.fixture
+def saved_cities(tmp_path, local_tiles):
+    cache = tmp_path / 'maps'
+    for name, lat, lon in [('London', 51.51, -0.13), ('Kolkata', 22.57, 88.36)]:
+        place = map_data.cache_path(cache, 'place', name.casefold())
+        map_data.cache_json(place, [name, lat, lon, 'Fixture city centre'])
+        map_data.fetch({'name': name, 'lat': lat, 'lon': lon}, cache)
     return cache
 
 
-def check_example_svg(path):
+def check_example_svg(path, colours):
     root = ET.parse(path).getroot()
     ns = {'s': 'http://www.w3.org/2000/svg', 'i': 'http://www.inkscape.org/namespaces/inkscape'}
     assert root.tag == f'{{{ns["s"]}}}svg'
     layers = root.findall('.//s:g[@i:groupmode="layer"]', ns)
     assert [layer.get('id') for layer in layers] == ['london', 'kolkata']
+    assert [layer.get('stroke') for layer in layers] == colours
+    cities = json.loads(root.find('s:metadata', ns).text)['cities']
+    assert [(c['lat'], c['lon']) for c in cities] == [(51.51, -0.13), (22.57, 88.36)]
     for layer in layers:
         assert layer.find('.//s:g[@id="' + layer.get('id') + '-primary"]/s:path', ns) is not None
     credits = {link.get('href'): ''.join(link.itertext()) for link in root.findall('.//s:a', ns)}
@@ -64,8 +77,10 @@ def test_installed_cli(module, tmp_path, saved_cities):
         cmd = [exe]
     help_result = subprocess.run([*cmd, '--help'], cwd=tmp_path, check=True, capture_output=True, text=True)
     assert '--centre-a' in help_result.stdout
-    subprocess.run([*cmd, '--cache-dir', str(saved_cities)], cwd=tmp_path, check=True)
-    check_example_svg(tmp_path / 'london_kolkata_overlay.svg')
+    colour_args = [] if module else ['--colour-a', 'purple']
+    subprocess.run([*cmd, *colour_args, '--cache-dir', str(saved_cities)], cwd=tmp_path, check=True)
+    first_colour = '#176da7' if module else 'purple'
+    check_example_svg(tmp_path / 'london_kolkata_overlay.svg', [first_colour, '#d2632c'])
 
 
 @pytest.mark.parametrize('args, code, message', [
@@ -76,6 +91,8 @@ def test_installed_cli(module, tmp_path, saved_cities):
     (['--centre-a', 'bad', '0'], 2, 'invalid float'),
     (['--centre-a', '86', '0'], 1, 'latitude'),
     (['--centre-b', '0', '181'], 1, 'longitude'),
+    (['--colour-a', 'notacolour'], 2, 'CSS colour'),
+    (['--color-b', '#fffff'], 2, 'CSS colour'),
 ])
 def test_invalid_cli(args, code, message, capsys):
     with pytest.raises(SystemExit) as caught:
@@ -102,6 +119,33 @@ def test_city_lookup_creates_and_reuses_cache(tmp_path, monkeypatch):
         first = map_data.resolve_city('Example', None, cache)
     assert tuple(first) == ('Example', 51.1, 4.25, 'Belgium')
     assert tuple(map_data.resolve_city('EXAMPLE', None, cache)) == tuple(first)
+
+
+@pytest.mark.parametrize('slot, lookup_name', [('a', 'Kolkata'), ('b', 'London')])
+def test_coordinate_override_skips_one_lookup_and_sets_layer_colours(tmp_path, local_tiles, monkeypatch, slot, lookup_name):
+    queries = []
+
+    def lookup(request, service, timeout):
+        name, = parse_qs(urlparse(request.full_url).query)['q']
+        queries.append(name)
+        return {'features': [{'geometry': {'coordinates': [70, 20]}, 'properties': {'name': name}}]}
+
+    monkeypatch.setattr(map_data, 'request_json', lookup)
+    output = tmp_path / 'custom.svg'
+    main(['London', 'Kolkata', f'--centre-{slot}', '10', '30', '--colour-a', 'Teal', '--color-b', '#A03',
+          '--cache-dir', str(tmp_path / 'maps'), '-o', str(output)])
+
+    assert queries == [lookup_name]
+    root = ET.parse(output).getroot()
+    cities = json.loads(root.find('{*}metadata').text)['cities']
+    for city, colour in zip(cities, ['teal', '#a03']):
+        expected = (20, 70) if city['name'] == lookup_name else (10, 30)
+        assert (city['lat'], city['lon']) == expected
+        assert city['color'] == colour
+        assert root.find(f'.//{{*}}g[@id="{city["id"]}"]').get('stroke') == colour
+        assert root.find(f'.//{{*}}g[@id="{city["id"]}-water"]').get('fill') == colour
+        assert any(label.text == city['name'] and label.get('fill') == colour for label in root.iterfind('.//{*}text'))
+        assert f'{city["name"]} in {colour}' in root.find('{*}desc').text
 
 
 def test_overpass_cache_and_custom_output(tmp_path, monkeypatch):
