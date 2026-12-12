@@ -9,6 +9,8 @@ from shapely.affinity import affine_transform
 from shapely.geometry import box, shape
 from shapely.ops import unary_union
 
+from .projection import RADIUS
+
 
 def pieces(geometry, kind):
     if geometry.is_empty:
@@ -48,9 +50,29 @@ def feature_tags(layer, props):
     return None
 
 
+def tile_features(payload, x, y):
+    decoded = mapbox_vector_tile.decode(payload, default_options={'y_coord_down': True})
+    for layer in ('transportation', 'waterway', 'water', 'place'):
+        if layer not in decoded:
+            continue
+        extent = decoded[layer]['extent']
+        tile_box = box(0, 0, extent, extent)
+        for feature in decoded[layer]['features']:
+            tags = feature_tags(layer, feature['properties'])
+            if not tags:
+                continue
+            # Clip the tiles' overlapping buffers before joining adjacent tiles.
+            geom = shape(feature['geometry'])
+            if not geom.is_valid:
+                geom = make_valid(geom)
+            geom = geom.intersection(tile_box)
+            world = affine_transform(geom, (1 / extent, 0, 0, 1 / extent, x, y))
+            yield layer, tags, world
+
+
 def fetch_tiles(city, bbox, scale, request_bytes, request_json):
     # Match the tile resolution to the ground scale at this city's latitude.
-    circumference = 2 * math.pi * 6378137 * math.cos(math.radians(city['lat']))
+    circumference = 2 * math.pi * RADIUS * math.cos(math.radians(city['lat']))
     zoom = max(0, min(14, round(math.log2(circumference / (256 * scale)))))
     count = 2 ** zoom
     tilejson = request_json(Request('https://tiles.openfreemap.org/planet'), 'OpenFreeMap tile index', 30)
@@ -76,31 +98,16 @@ def fetch_tiles(city, bbox, scale, request_bytes, request_json):
         downloaded += len(payload)
         if downloaded > 25_000_000:
             raise RuntimeError('Tile download limit reached. Set OVERPASS_URL to use an Overpass provider for this area.')
-        decoded = mapbox_vector_tile.decode(payload, default_options={'y_coord_down': True})
-        for layer in ('transportation', 'waterway', 'water', 'place'):
-            if layer not in decoded:
-                continue
-            extent = decoded[layer]['extent']
-            tile_box = box(0, 0, extent, extent)
-            for feature in decoded[layer]['features']:
-                tags = feature_tags(layer, feature['properties'])
-                if not tags:
-                    continue
-                # Clip the tiles' overlapping buffers before joining adjacent tiles.
-                geom = shape(feature['geometry'])
-                if not geom.is_valid:
-                    geom = make_valid(geom)
-                geom = geom.intersection(tile_box)
-                world = affine_transform(geom, (1 / extent, 0, 0, 1 / extent, x, y))
-                if layer == 'water':
-                    water.extend(pieces(world, 'Polygon'))
-                elif layer == 'place':
-                    for p in pieces(world, 'Point'):
-                        elements.append(dict(type='node', id=len(elements), tags=tags, **point(p.x, p.y)))
-                else:
-                    for line in pieces(world, 'LineString'):
-                        elements.append({'type': 'way', 'id': len(elements), 'tags': tags,
-                                         'geometry': [point(*p) for p in line.coords]})
+        for layer, tags, world in tile_features(payload, x, y):
+            if layer == 'water':
+                water.extend(pieces(world, 'Polygon'))
+            elif layer == 'place':
+                for p in pieces(world, 'Point'):
+                    elements.append(dict(type='node', id=len(elements), tags=tags, **point(p.x, p.y)))
+            else:
+                for line in pieces(world, 'LineString'):
+                    elements.append({'type': 'way', 'id': len(elements), 'tags': tags,
+                                     'geometry': [point(*p) for p in line.coords]})
 
     for polygon in pieces(unary_union(water), 'Polygon'):
         rings = [polygon.exterior, *polygon.interiors]
