@@ -35,7 +35,9 @@ def local_tiles(monkeypatch):
             'type': 'way', 'id': 1, 'tags': {'highway': 'primary'},
             'geometry': [{'lat': lat, 'lon': lon}, {'lat': lat + 0.01, 'lon': lon}],
         }
-        return {'tileset': 'fixture', 'elements': [road]}
+        place = {'type': 'node', 'id': 2, 'lat': lat + 0.07, 'lon': lon + 0.08,
+                 'tags': {'place': 'town', 'name': 'Westminster'}}
+        return {'tileset': 'fixture', 'elements': [road, place]}
 
     monkeypatch.setattr(map_data, 'fetch_tiles', tiles)
 
@@ -65,6 +67,11 @@ def check_example_svg(path, colours):
     assert credits['https://www.openstreetmap.org/copyright'] == '© OpenStreetMap contributors · ODbL'
     assert credits['https://openfreemap.org/'] == 'OpenFreeMap'
     assert credits['https://openmaptiles.org/'] == '© OpenMapTiles'
+    assert [label.text for label in root.findall('.//s:g[@id="legend"]/s:text', ns)] == ['London', 'Kolkata']
+    assert root.find('.//s:g[@id="scale-bar"]/s:text', ns).text == '10 km'
+    assert [label.text for label in root.findall('.//s:text', ns) if label.get('id') != 'attribution'] == [
+        'London', 'Kolkata', '10 km',
+    ]
 
 
 @pytest.mark.parametrize('module', [False, True], ids=['console-script', 'python-module'])
