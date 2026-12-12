@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: testpypi
-      url: https://test.pypi.org/p/city-map-overlay
+      deployment: false
     permissions:
       id-token: write
     steps:
