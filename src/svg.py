@@ -1,4 +1,4 @@
-"""Render the two city layers, distance guides and attribution as editable SVG."""
+"""Render two editable city layers with a legend and scale bar."""
 
 import json
 from datetime import UTC, datetime
@@ -8,8 +8,9 @@ from itertools import pairwise
 from .colours import DEFAULT_A, DEFAULT_B
 from .projection import MAP_HEIGHT, MAP_WIDTH, SCALE, project
 
-WIDTH, HEIGHT = 1440, 1240
-LEFT, TOP = 60, 180
+LEFT, TOP = 16, 16
+WIDTH = MAP_WIDTH + 2 * LEFT
+HEIGHT = TOP + MAP_HEIGHT + 68
 
 LAYER_STYLES = {
     'water': 'fill="{color}" fill-opacity="0.20" stroke="{color}" stroke-opacity="0.6" stroke-width="0.7"',
@@ -168,7 +169,7 @@ def group_paths(city, elements):
     return groups
 
 
-def city_layer(city, data, labels):
+def city_layer(city, data, labels=()):
     groups = group_paths(city, data['elements'])
     result = [f'<g id="{city["id"]}" inkscape:groupmode="layer" inkscape:label="{escape(city["name"])}" stroke="{city["color"]}" stroke-linecap="round" stroke-linejoin="round">',
               f'<title>{escape(city["name"])}: {escape(city["centre"])}; {city["lat"]}, {city["lon"]}</title>']
@@ -181,7 +182,9 @@ def city_layer(city, data, labels):
             # One compound path per line layer keeps large maps editable.
             result.append(f'<path d="{" ".join(paths)}"/>')
         result.append('</g>')
-    result.extend([f'<g id="{city["id"]}-labels" stroke="none">', *labels, '</g>', '</g>'])
+    if labels:
+        result.extend([f'<g id="{city["id"]}-labels" stroke="none">', *labels, '</g>'])
+    result.append('</g>')
     counts = {name: len(paths) for name, paths in groups.items()}
     print(f'{city["name"]} paths: {counts}', flush=True)
     return '\n'.join(result)
@@ -194,7 +197,6 @@ def text(x, y, content, size=16, fill='#273340', extra='', max_width=None):
 
 
 def render_svg(cities, datasets):
-    cx, cy = MAP_WIDTH / 2, MAP_HEIGHT / 2
     first, second = cities
     title = f'{first["name"]} + {second["name"]}'
     names = {DEFAULT_A: 'blue', DEFAULT_B: 'orange'}
@@ -208,59 +210,43 @@ def render_svg(cities, datasets):
                 'tilesets': {c['id']: d['tileset'] for c, d in zip(cities, datasets) if 'tileset' in d},
                 'projection': 'Web Mercator, scaled separately by cos(centre latitude) and aligned at supplied centres',
                 'metres_per_svg_unit_at_centre': SCALE, 'cities': cities,
-                'features': 'Main roads through tertiary, railways excluding service tracks, rivers and canals; selected place labels.'}
+                'features': 'Main roads through tertiary, railways excluding service tracks, rivers and canals.'}
     svg = ['<?xml version="1.0" encoding="UTF-8"?>',
            f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="title description">',
-           f'<title id="title">{escape(title)} — superimposed at the same ground scale</title>',
+           f'<title id="title">{escape(title)}</title>',
            f'<desc id="description">{escape(description)}</desc>',
            '<metadata>' + escape(json.dumps(metadata, ensure_ascii=False)) + '</metadata>',
            f'<defs><clipPath id="map-clip"><rect width="{MAP_WIDTH}" height="{MAP_HEIGHT}"/></clipPath></defs>',
            '<g font-family="Segoe UI, Arial, sans-serif">',
-           f'<rect width="{WIDTH}" height="{HEIGHT}" fill="#faf9f6"/>',
-           text(60, 49, 'TWO CITIES / ONE SCALE', 13, '#63717b', 'letter-spacing="2.6" font-weight="600"'),
-           text(60, 93, title, 40, '#152b39', 'font-weight="650"', 750),
-           text(60, 126, 'Centres aligned. North up. Equal ground scale at the centre.', 17, '#566672')]
-    for x, city in zip((850, 1130), cities):
-        svg.extend([f'<path d="M{x} 74h34" stroke="{city["color"]}" stroke-width="5"/>',
-                    text(x + 46, 80, city['name'], 22, city['color'], 'font-weight="600"', 205),
-                    text(x + 46, 106, city['centre'], 14, '#566672', max_width=205)])
-    svg.extend([
-           text(60, 160, 'Main roads · Railways · Rivers and canals', 13, '#63717b'),
-           text(1380, 160, f'{MAP_WIDTH*SCALE/1000:.1f} km × {MAP_HEIGHT*SCALE/1000:.1f} km at centre scale', 13, '#63717b', 'text-anchor="end"'),
-           f'<g transform="translate({LEFT} {TOP})">',
-           f'<rect width="{MAP_WIDTH}" height="{MAP_HEIGHT}" fill="#fffefd"/>',
-           '<g clip-path="url(#map-clip)">',
-           '<g id="distance-guides" fill="none" stroke="#d4dce0" stroke-width="0.85" stroke-dasharray="4 7">'])
-    for km in (10, 20, 30):
-        svg.append(f'<circle cx="{cx}" cy="{cy}" r="{km*1000/SCALE:.5f}"/>')
-    svg.append(f'<path d="M{cx} 0V{MAP_HEIGHT}M0 {cy}H{MAP_WIDTH}" stroke-opacity="0.55"/></g>')
-    for city, data, labels in zip(cities, datasets, place_labels(cities, datasets)):
-        svg.append(city_layer(city, data, labels))
+           f'<rect width="{WIDTH}" height="{HEIGHT}" fill="white"/>',
+           f'<g transform="translate({LEFT} {TOP})" clip-path="url(#map-clip)">']
+    for city, data in zip(cities, datasets):
+        svg.append(city_layer(city, data))
     svg.append('</g>')
-    for km in (10, 20):
-        svg.append(text(cx + 8, cy - km*1000/SCALE - 6, f'{km} km', 11, '#74838c', 'paint-order="stroke" stroke="#fffefd" stroke-width="4"'))
+
+    footer_y = TOP + MAP_HEIGHT + 30
+    svg.append('<g id="legend">')
+    for x, city in zip((LEFT, LEFT + MAP_WIDTH // 3), cities):
+        svg.append(f'<path d="M{x} {footer_y - 5}h28" stroke="{city["color"]}" stroke-width="3"/>')
+        svg.append(text(x + 38, footer_y, city['name'], 18, city['color'], max_width=MAP_WIDTH // 3 - 56))
+    svg.append('</g>')
+
+    scale_width = 10_000 / SCALE
+    scale_end = WIDTH - LEFT
+    scale_start = scale_end - scale_width
     svg.extend([
-        f'<circle cx="{cx}" cy="{cy}" r="8" fill="#fffefd" stroke="#273340" stroke-width="1.6"/>',
-        f'<path d="M{cx-14} {cy}h28M{cx} {cy-14}v28" stroke="#273340" stroke-width="1.5"/>',
-        text(cx + 21, cy - 13, 'Aligned centres', 12, '#273340', 'paint-order="stroke" stroke="#fffefd" stroke-width="4"'),
-        '<g transform="translate(1264 36)"><rect x="-23" y="-18" width="46" height="85" rx="8" fill="#fffefd" fill-opacity="0.94"/><path d="M0 8L-8 37L0 30L8 37Z" fill="#273340"/>' + text(0, 0, 'N', 14, '#273340', 'text-anchor="middle" font-weight="600"') + '</g>',
-        f'<rect width="{MAP_WIDTH}" height="{MAP_HEIGHT}" fill="none" stroke="#cbd4d9"/>',
+        '<g id="scale-bar">',
+        text((scale_start + scale_end) / 2, footer_y - 8, '10 km', 13, extra='text-anchor="middle"'),
+        f'<path d="M{scale_start:.5f} {footer_y - 4}v4h{scale_width:.5f}v-4" fill="none" stroke="#273340" stroke-width="2"/>',
         '</g>',
     ])
-    scale_x, scale_y = 60, 1181
-    unit = 5000 / SCALE
-    svg.append(f'<path d="M{scale_x} {scale_y}h{unit*2:.5f}M{scale_x} {scale_y-5}v10M{scale_x+unit:.5f} {scale_y-5}v10M{scale_x+unit*2:.5f} {scale_y-5}v10" stroke="#273340" stroke-width="2"/>')
-    for i, label in enumerate(('0', '5', '10 km')):
-        svg.append(text(scale_x + unit * i, scale_y + 23, label, 12, '#566672', 'text-anchor="middle"'))
-    svg.extend([
-        text(310, 1182, f'{SCALE:.3f} metres per SVG unit at the aligned centres.', 13, '#566672'),
-        text(310, 1205, 'Scale varies slightly away from centre with the Mercator projection.', 12, '#74838c'),
-        '<a href="https://www.openstreetmap.org/copyright">' + text(1380, 1182, '© OpenStreetMap contributors · ODbL', 13, '#566672', 'text-anchor="end"') + '</a>',
-        ('<a href="https://openfreemap.org/">' + text(1260, 1205, 'OpenFreeMap', 12, '#566672', 'text-anchor="end"') + '</a>'
-         '<a href="https://openmaptiles.org/">' + text(1380, 1205, '© OpenMapTiles', 12, '#566672', 'text-anchor="end"') + '</a>'
-         if metadata['tilesets'] else text(1380, 1205, 'Editable vector layers · Selected features', 12, '#74838c', 'text-anchor="end"')),
-        '</g></svg>',
-    ])
+
+    credits = ['<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · ODbL</a>']
+    if metadata['tilesets']:
+        credits.extend(['<a href="https://openfreemap.org/">OpenFreeMap</a>',
+                        '<a href="https://openmaptiles.org/">© OpenMapTiles</a>'])
+    svg.append(f'<text id="attribution" x="{LEFT}" y="{HEIGHT - 12}" font-size="12" fill="#566672">{" · ".join(credits)}</text>')
+    svg.append('</g></svg>')
     return '\n'.join(svg)
 
 
