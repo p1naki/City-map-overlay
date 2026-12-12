@@ -38,9 +38,9 @@ You can also run `python -m city_map_overlay` with the same arguments.
 | `--cache-dir DIR` | Choose where to store and reuse downloads. |
 | `-h`, `--help` | Show usage and the default cache location on this computer. |
 
-## Map data and cache
+## Map data
 
-The first comparison downloads vector tiles from OpenFreeMap using the OpenMapTiles schema. Photon supplies coordinates for each city unless you provide them. Its public server is intended for occasional lookups. For raw OpenStreetMap geometry, set `OVERPASS_URL` to your Overpass interpreter endpoint. The SVG metadata records the tileset or available Overpass timestamp. [Photon](https://github.com/komoot/photon#demo-server) · [OpenFreeMap terms](https://openfreemap.org/tos/) · [OpenMapTiles schema](https://openmaptiles.org/docs/schema/) · [Overpass providers](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)
+Vector tiles are downloaded from OpenFreeMap using the OpenMapTiles schema. Coordinates for each city are provided by [Photon](https://github.com/komoot/photon) unless provided otherwise. Its public server is intended for occasional lookups. For raw OpenStreetMap geometry, set `OVERPASS_URL` to your Overpass interpreter endpoint. The SVG metadata records the tileset or available Overpass timestamp. [OpenFreeMap terms](https://openfreemap.org/tos/) · [OpenMapTiles schema](https://openmaptiles.org/docs/schema/) · [Overpass providers](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)
 
 Map features and city lookups are saved in the operating system's per-user cache. Once both cities are cached, the same comparison works offline. To fetch fresh data, use `--cache-dir` with a new directory.
 
