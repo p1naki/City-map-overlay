@@ -1,6 +1,6 @@
 # City map overlay
 
-City map overlay compares two cities by aligning their centres and drawing their major roads, railways, rivers and canals at the same ground scale. The editable SVG contains one layer per city. The map spans approximately 63 × 46 km at the centre scale, with north at the top and distance rings at 10 km intervals.
+City map overlay compares two cities by aligning their centres and drawing their major roads, railways, rivers and canals at the same ground scale. Each city has a separate editable SVG layer. The map spans approximately 63 × 46 km at the centre scale.
 
 ## Installation
 
@@ -12,21 +12,13 @@ python -m pip install city-map-overlay
 
 ## Usage
 
-```sh
-city-map-overlay London Kolkata -o overlay.svg
-```
-
-This command writes `overlay.svg` in the current directory. The [London–Kolkata sample (SVG, 10 MB)](https://raw.githubusercontent.com/p1naki/City-map-overlay/576e48a418f2fd50df00a63286e5ea3d492563c5/london_kolkata_overlay.svg) shows the two layers aligned at landmarks. The SVG opens in a browser or in Inkscape, where each layer can be edited or hidden independently. The module command `python -m city_map_overlay` accepts the same arguments.
-
-## Centres and colours
-
-By default, [Photon](https://github.com/komoot/photon) resolves each city name to a centre, and the command prints the matched location and coordinates. Its public server is intended for occasional lookups. A region or country helps distinguish places with the same name. This example uses the geocoded centres and draws Paris in teal and Tokyo in burgundy.
+By default, [Photon](https://github.com/komoot/photon) supplies the city centres. A region or country can distinguish places with the same name.
 
 ```sh
 city-map-overlay "Paris, France" "Tokyo, Japan" --colour-a teal --colour-b "#903060" -o paris_tokyo.svg
 ```
 
-Coordinates override the lookup for the corresponding city. Each pair gives latitude followed by longitude in decimal degrees. These coordinates align Notre-Dame in Paris with Tokyo Station.
+An optional coordinate pair sets the centre of either layer. This example aligns Notre-Dame in Paris with Tokyo Station.
 
 ```sh
 city-map-overlay Paris Tokyo --centre-a 48.8530 2.3499 --centre-b 35.6812 139.7671 -o landmarks.svg
