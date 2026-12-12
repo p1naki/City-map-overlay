@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "city-map-overlay"
+version = "0.1.0"
+description = "Compare cities at the same ground scale using editable SVG overlays."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "p1naki" }]
+keywords = ["GIS", "cartography", "OpenStreetMap", "SVG", "geospatial"]
+dependencies = [
+    "mapbox-vector-tile>=2.1,<3",
+    "shapely>=2,<3",
+    "platformdirs>=4,<5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "build", "twine"]
+
+[project.urls]
+Homepage = "https://github.com/p1naki/City-map-overlay"
+Repository = "https://github.com/p1naki/City-map-overlay"
+Issues = "https://github.com/p1naki/City-map-overlay/issues"
+
+[project.scripts]
+city-map-overlay = "city_map_overlay.create_overlay:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

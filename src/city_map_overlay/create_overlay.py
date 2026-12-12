@@ -11,17 +11,20 @@ import ssl
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 from http.client import HTTPException, IncompleteRead
+from itertools import pairwise
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from platformdirs import user_cache_path
 
-ROOT = Path(__file__).resolve().parent
-CACHE = ROOT / '.map-data'
+from .city_tiles import fetch_tiles
+
+CACHE = user_cache_path('city-map-overlay', appauthor=False)
 RADIUS = 6378137
 SCALE = 47.57544244643805  # Ground metres per SVG unit at each centre.
 WIDTH, HEIGHT = 1440, 1240
@@ -30,18 +33,19 @@ EXAMPLES = {
     'london': ('London', 51.5074, -0.1278, 'Charing Cross'),
     'kolkata': ('Kolkata', 22.5646, 88.352, 'Esplanade / Dharmatala'),
 }
-USER_AGENT = 'CityMapOverlay/2.0 (+https://github.com/p1naki/london-kolkata-overlay)'
+USER_AGENT = 'city-map-overlay (+https://github.com/p1naki/City-map-overlay)'
 
 
 def atomic_write(path, content):
-    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
-    temporary_path = Path(tmp.name)
+    temporary_path = None
     try:
-        with tmp:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            temporary_path = Path(tmp.name)
             tmp.write(content)
         temporary_path.replace(path)
     finally:
-        temporary_path.unlink(missing_ok=True)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def request_bytes(request, service, timeout):
@@ -123,11 +127,12 @@ def bounds(city):
 
 
 def fetch(city, cache):
-    for key, (_, lat, lon, _) in EXAMPLES.items():
-        if (city['lat'], city['lon']) == (lat, lon):
-            bundled = CACHE / f'{key}.json'
-            if bundled.is_file():
-                return json.loads(bundled.read_bytes())
+    endpoint = os.environ.get('OVERPASS_URL')
+    if not endpoint:
+        for key, (_, lat, lon, _) in EXAMPLES.items():
+            saved = cache / f'{key}.json'
+            if (city['lat'], city['lon']) == (lat, lon) and saved.is_file():
+                return json.loads(saved.read_bytes())
     bbox = bounds(city)
     query = f'''[out:json][timeout:90][bbox:{bbox}];
     (
@@ -141,7 +146,6 @@ def fetch(city, cache):
       node[place~"^(city|town|suburb)$"];
     );
     out body geom({bbox});'''
-    endpoint = os.environ.get('OVERPASS_URL')
     source_key = f'{endpoint} {query}' if endpoint else f'openfreemap-v1 {bbox} {SCALE}'
     key = hashlib.sha256(source_key.encode()).hexdigest()[:20]
     target = cache / f'features-{key}.json'
@@ -152,10 +156,6 @@ def fetch(city, cache):
         request = Request(endpoint, data=urlencode({'data': query}).encode())
         data = request_json(request, f"Map data for {city['name']} (Overpass)", 150)
     else:
-        try:
-            from city_tiles import fetch_tiles
-        except ImportError as error:
-            raise RuntimeError('To download new cities, run python -m pip install -r requirements.txt.') from error
         data = fetch_tiles(city, bbox, SCALE, request_bytes, request_json)
     if data.get('remark') or data.get('error'):
         raise RuntimeError(f"Overpass: {data.get('remark') or data['error']}")
@@ -238,7 +238,7 @@ def feature_path(city, element, close=False):
 def inside(point, ring):
     x, y = point
     result = False
-    for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+    for (ax, ay), (bx, by) in pairwise(ring):
         if (ay > y) != (by > y) and x < (bx-ax)*(y-ay)/(by-ay)+ax:
             result = not result
     return result
@@ -306,7 +306,8 @@ def city_layer(city, data, labels):
                 result.append(f'<path d="{combined}"/>')
         result.append('</g>')
     result.extend([f'<g id="{city["id"]}-labels" stroke="none">', *labels, '</g>', '</g>'])
-    print(f'{city["name"]} paths: {dict((k, sum(bool(v) for v in values)) for k, values in groups.items())}', flush=True)
+    counts = {name: sum(bool(path) for path in paths) for name, paths in groups.items()}
+    print(f'{city["name"]} paths: {counts}', flush=True)
     return '\n'.join(result)
 
 
@@ -323,7 +324,7 @@ def build(cities, datasets, output):
     description = (f'{first["name"]} in blue ({first["centre"]}) and {second["name"]} in orange '
                    f'({second["centre"]}). North is up. Roads, railways and waterways are editable SVG paths.')
     metadata = {'source': 'OpenStreetMap contributors', 'license': 'https://www.openstreetmap.org/copyright',
-                'generated_utc': datetime.now(timezone.utc).isoformat(),
+                'generated_utc': datetime.now(UTC).isoformat(),
                 'data_timestamps': {c['id']: d['osm3s']['timestamp_osm_base'] for c, d in zip(cities, datasets) if 'osm3s' in d},
                 'tilesets': {c['id']: d['tileset'] for c, d in zip(cities, datasets) if 'tileset' in d},
                 'projection': 'Web Mercator, scaled separately by cos(centre latitude) and aligned at supplied centres',
@@ -435,14 +436,16 @@ def filename_part(value):
     return re.sub(r'[^\w]+', '-', value.casefold()).strip('-')[:55] or 'city'
 
 
-def main():
+def main(argv=None):
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cities', nargs='*', metavar='CITY', help='two city names (default: London Kolkata)')
     parser.add_argument('--centre-a', nargs=2, type=float, metavar=('LAT', 'LON'), help='set the first city centre')
     parser.add_argument('--centre-b', nargs=2, type=float, metavar=('LAT', 'LON'), help='set the second city centre')
     parser.add_argument('-o', '--output', type=Path, help='output SVG path (default: named for the pair)')
-    parser.add_argument('--cache-dir', type=Path, default=CACHE / 'cache', help='directory for downloaded data')
-    args = parser.parse_args()
+    parser.add_argument('--cache-dir', type=Path, default=CACHE, help='directory for downloaded data (default: %(default)s)')
+    args = parser.parse_args(argv)
     queries = [q.strip() for q in args.cities] if args.cities else ['London', 'Kolkata']
     if len(queries) != 2 or not all(queries):
         parser.error('Supply two city names, or omit both for London and Kolkata.')
@@ -456,16 +459,15 @@ def main():
             layer_id = f'city-{slot}'
             if query.casefold() in EXAMPLES and coords is None and not any(c['id'] == query.casefold() for c in cities):
                 layer_id = query.casefold()
-            cities.append(dict(id=layer_id, name=name, lat=lat, lon=lon, centre=centre, color=color))
+            cities.append({'id': layer_id, 'name': name, 'lat': lat, 'lon': lon, 'centre': centre, 'color': color})
             part = filename_part(query)
             filenames.append(f'{part}-{lat}_{lon}' if coords else part)
             print(f'{name} ({centre}) at {lat:.5f}, {lon:.5f}', flush=True)
-        output = args.output or ROOT / f'{filenames[0]}_{filenames[1]}_overlay.svg'
+        output = args.output or Path(f'{filenames[0]}_{filenames[1]}_overlay.svg')
         build(cities, [fetch(city, args.cache_dir) for city in cities], output)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f'{parser.prog}: {error}\n')
 
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(errors='backslashreplace')
     main()
