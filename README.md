@@ -37,9 +37,7 @@ city-map-overlay Paris Tokyo --centre-a 48.8530 2.3499 --centre-b 35.6812 139.76
 
 ## Map data
 
-[OpenFreeMap](https://openfreemap.org/) supplies vector tiles in the [OpenMapTiles schema](https://openmaptiles.org/docs/schema/) under its [terms of service](https://openfreemap.org/tos/). Setting `OVERPASS_URL` to an [Overpass interpreter endpoint](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances) selects raw [OpenStreetMap](https://www.openstreetmap.org/) geometry. The SVG metadata identifies the tileset or gives the Overpass data timestamp when available.
-
-The first comparison saves city lookups and map features in the local user cache. Once both cities are cached, the same comparison runs offline, even with different layer colours. An empty cache directory triggers a fresh download.
+[OpenFreeMap](https://openfreemap.org/) supplies vector tiles in the [OpenMapTiles schema](https://openmaptiles.org/docs/schema/) under its [terms of service](https://openfreemap.org/tos/). Setting `OVERPASS_URL` to an [Overpass interpreter endpoint](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances) selects raw [OpenStreetMap](https://www.openstreetmap.org/) geometry. The SVG metadata identifies the tileset or gives the Overpass data timestamp when available. The first comparison saves city lookups and map features in the local user cache. Once both cities are cached, the same comparison runs offline, even with different layer colours. An empty cache directory triggers a fresh download.
 
 ## Licence and attribution
 
