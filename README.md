@@ -42,3 +42,6 @@ city-map-overlay Paris Tokyo --centre-a 48.8530 2.3499 --centre-b 35.6812 139.76
 ## Licence and attribution
 
 The [MIT licence](https://github.com/p1naki/City-map-overlay/blob/main/LICENSE) covers the source code. Map data is [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and is available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/). Shared or edited maps require visible attribution to OpenStreetMap contributors. Maps drawn from OpenFreeMap tiles also carry the OpenFreeMap and OpenMapTiles credits.
+
+## AI Disclosure
+This repo is mostly written by GPT 6.3 Astra. The goal was to find out how far we can push the model.
